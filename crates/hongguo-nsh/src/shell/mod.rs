@@ -171,18 +171,22 @@ pub(crate) fn shell_with_theme(
         let menu = mobile_menu::MainMenu::provide(nav);
         let preferences = mobile_preferences::Preferences::new(theme_busy, theme_value, on_theme);
         provide_context(preferences);
+        let collapsed = sidebar_preferences::collapsed();
         return view()
             .flex_1()
+            // 大屏平板使用桌面一致的侧边栏导航，手机保持底部标签栏。
+            .style_when(tablet_sidebar_layout, |style| style.flex_row())
             .pb(move || {
-                if mobile_tabs_visible(nav) {
+                if mobile_tabs_visible(nav) && !tablet_sidebar_layout() {
                     px(0.0)
                 } else {
                     safe_area().bottom
                 }
             })
+            .child(when(tablet_sidebar_layout, move || sidebar(nav, collapsed)))
             .child(content)
             .child(when(
-                move || mobile_tabs_visible(nav),
+                move || mobile_tabs_visible(nav) && !tablet_sidebar_layout(),
                 move || sections(nav),
             ))
             .child(menu.sheet(preferences));
@@ -356,6 +360,16 @@ pub(crate) fn shell_with_theme(
         .child(exit::confirmation(exit_requested))
 }
 
+// 平板与 TV 使用与桌面一致的侧边栏导航，而不是手机底部标签栏。
+// 优先用框架上报的设备类型（Pad/Tv）：部分平板竖屏宽度不足 768，仅靠宽度会误判为手机。
+// 宽度阈值作为补充，覆盖横屏大屏但仍被上报为 Phone 的设备。
+fn tablet_sidebar_layout() -> bool {
+    matches!(
+        idiom(),
+        nsh_core::platform::Idiom::Pad | nsh_core::platform::Idiom::Tv
+    ) || window().width.0 >= 768.0
+}
+
 fn mobile_tabs_visible(nav: Navigation) -> bool {
     !PlayerOverlay::comments_open()
         && !nav
@@ -424,7 +438,7 @@ fn sidebar(nav: Navigation, collapsed: Signal<bool>) -> View {
     let compact = move || collapsed.get();
     view()
         .style_when(
-            move || window().width.0 < 768.0 || chrome_hidden(nav) || portrait_mode(nav),
+            move || !tablet_sidebar_layout() || chrome_hidden(nav) || portrait_mode(nav),
             |style| style.hidden(),
         )
         .w(move || px(if compact() { 56.0 } else { 148.0 }))
